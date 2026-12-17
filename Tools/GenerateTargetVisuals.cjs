@@ -134,7 +134,9 @@ let yaml = head + go(100000,'Target',[400000,6500000,11400000,11400001]) +
   '  m_LayerOverridePriority: 0\n  m_IsTrigger: 0\n  m_ProvidesContacts: 0\n  m_Enabled: 1\n' +
   '  serializedVersion: 3\n  m_Size: {x: 0.91, y: 1.3, z: 0.46}\n  m_Center: {x: 0, y: 0.15, z: -0.02}\n' +
   mono(11400000,100000,scriptGuid,'  maxHealth: 100\n') +
-  mono(11400001,100000,displayGuid,'  billboard: {fileID: '+billboard.tr+'}\n  fill: {fileID: '+fill.tr+'}\n  fillRenderer: {fileID: '+fill.mr+'}\n  fullWidth: 0.82\n');
+  mono(11400001,100000,displayGuid,'  billboard: {fileID: '+billboard.tr+'}\n  fill: {fileID: '+fill.tr+'}\n  fillRenderer: {fileID: '+fill.mr+'}\n  fullWidth: 0.82\n  damageRenderers:\n' +
+    nodes.filter(n=>['Face plate','Inset face','Scoring ring'].includes(n.name))
+      .map(n=>'  - {fileID: '+n.mr+'}\n').join(''));
 for (const n of nodes) {
   yaml += go(n.go,n.name,n.mesh ? [n.tr,n.mf,n.mr] : [n.tr]);
   yaml += transform(n.tr,n.go,n.parent.tr,n.pos,n.scale,n.rotation,nodes.filter(c=>c.parent===n));

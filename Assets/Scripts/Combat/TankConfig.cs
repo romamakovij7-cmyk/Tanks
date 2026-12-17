@@ -19,5 +19,11 @@ public class TankConfig : ScriptableObject
     [Min(0.1f)]
     public float projectileLifetime = 5f;
 
+    [Min(0.1f)]
+    public float projectileScale = 1f;
+
+    [Min(1)]
+    public int maxActiveProjectiles = 8;
+
     public Projectile projectilePrefab;
 }

@@ -133,6 +133,17 @@ MonoBehaviour:
   fill: {fileID: 200204}
   fillRenderer: {fileID: 200206}
   fullWidth: 0.82
+  damageRenderers:
+  - {fileID: 200040}
+  - {fileID: 200044}
+  - {fileID: 200048}
+  - {fileID: 200052}
+  - {fileID: 200056}
+  - {fileID: 200060}
+  - {fileID: 200064}
+  - {fileID: 200068}
+  - {fileID: 200072}
+  - {fileID: 200076}
 --- !u!1 &200001
 GameObject:
   m_ObjectHideFlags: 0

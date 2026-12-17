@@ -16,4 +16,6 @@ MonoBehaviour:
   projectileSpeed: 18
   fireCooldown: 0.7
   projectileLifetime: 5
+  projectileScale: 1
+  maxActiveProjectiles: 8
   projectilePrefab: {fileID: 11400000, guid: 986afbfe77b0468484d3170c2576eeac, type: 3}
