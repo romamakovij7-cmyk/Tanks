@@ -1,27 +1,31 @@
 using UnityEngine;
 
-// Tank movement controller (W/S drive, A/D turn, mouse turret aiming)
 [RequireComponent(typeof(Rigidbody))]
 public class TankController : MonoBehaviour
 {
-    [Header("Hierarchy")]
-    [SerializeField] private Transform firePoint;
-    [SerializeField] private Transform groundCheck;
+    public Transform TurretPivot => turretPivot;
+
+    [Header("References")]
+    [SerializeField] private CameraFollow cameraFollow;
 
     [Header("Movement")]
     [SerializeField] private float moveSpeed = 6f;
-    [SerializeField] private float reverseSpeedMultiplier = 0.6f;
+    [SerializeField] private float reverseSpeedMultiplier = 0.65f;
     [SerializeField] private float rotationSpeed = 100f;
 
     [Header("Acceleration")]
-    [SerializeField] private float acceleration = 3f;
-    [SerializeField] private float deceleration = 5f;
-    [SerializeField] private float turnAcceleration = 6f;
+    [SerializeField] private float acceleration = 4f;
+    [SerializeField] private float deceleration = 6f;
+    [SerializeField] private float turnAcceleration = 8f;
 
     [Header("Turret")]
     [SerializeField] private Transform turretPivot;
-    [SerializeField] private LayerMask groundMask;
-    [SerializeField] private float turretRotationSpeed = 12f;
+    [SerializeField] private bool followCameraYaw = true;
+    [SerializeField] private float turretKeyboardRotationSpeed = 90f;
+    [SerializeField, Min(0f)] private float turretMouseSensitivity = 2.0f;
+    [SerializeField, Min(1f)] private float turretMaxTurnSpeed = 240f;
+    [SerializeField] private bool rotateTurretWithMouse = true;
+    [SerializeField] private bool invertTurretMouse = false;
 
     private Rigidbody tankRigidbody;
 
@@ -29,106 +33,171 @@ public class TankController : MonoBehaviour
     private float targetTurnInput;
     private float currentMoveInput;
     private float currentTurnInput;
-    private bool wasMoving;
 
-    public Transform TurretPivot => turretPivot;
-    public Transform FirePoint => firePoint;
-    public Transform GroundCheck => groundCheck;
+    private float manualYawOffset;
+    private float targetTurretYaw;
+    private Vector3 previousMousePosition;
+    private bool turretInitialized;
+    private bool loggedMissingTurret;
 
     private void Awake()
     {
         tankRigidbody = GetComponent<Rigidbody>();
+        tankRigidbody.interpolation = RigidbodyInterpolation.Interpolate;
+        tankRigidbody.constraints =
+            RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
+
+        if (cameraFollow == null && Camera.main != null)
+            cameraFollow = Camera.main.GetComponent<CameraFollow>();
+    }
+
+    private void OnEnable()
+    {
+        previousMousePosition = Input.mousePosition;
+        SyncTurretYawFromTransform();
+    }
+
+    private void OnApplicationFocus(bool hasFocus)
+    {
+        if (!hasFocus)
+            return;
+
+        previousMousePosition = Input.mousePosition;
+        SyncTurretYawFromTransform();
     }
 
     private void Update()
     {
-        targetMoveInput = Input.GetAxisRaw("Vertical");
-        targetTurnInput = Input.GetAxisRaw("Horizontal");
+        if (cameraFollow == null && Camera.main != null)
+            cameraFollow = Camera.main.GetComponent<CameraFollow>();
 
-        bool isMoving = Mathf.Abs(targetMoveInput) > 0.01f;
-        if (isMoving && !wasMoving)
-            Debug.Log("[TankController] Tank started moving.");
-        else if (!isMoving && wasMoving)
-            Debug.Log("[TankController] Tank stopped moving.");
-        wasMoving = isMoving;
-
-        AimTurret();
+        ReadMovementInput();
+        UpdateTurretTargetYaw();
+        ApplyTurretRotation();
     }
 
     private void FixedUpdate()
     {
         SmoothInput();
-        MoveTank();
+        MoveAndRotate();
+    }
+
+    private void SyncTurretYawFromTransform()
+    {
+        if (turretPivot == null)
+            return;
+
+        targetTurretYaw = turretPivot.localEulerAngles.y;
+        turretInitialized = true;
+    }
+
+    private void ReadMovementInput()
+    {
+        float forward = 0f;
+        if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) forward += 1f;
+        if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) forward -= 1f;
+
+        float turn = 0f;
+        if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) turn += 1f;
+        if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) turn -= 1f;
+
+        targetMoveInput = Mathf.Clamp(forward, -1f, 1f);
+        targetTurnInput = Mathf.Clamp(turn, -1f, 1f);
     }
 
     private void SmoothInput()
     {
-        float moveChangeSpeed =
-            targetMoveInput == 0f ? deceleration : acceleration;
-
-        currentMoveInput = Mathf.MoveTowards(
-            currentMoveInput,
-            targetMoveInput,
-            moveChangeSpeed * Time.fixedDeltaTime
-        );
-
-        currentTurnInput = Mathf.MoveTowards(
-            currentTurnInput,
-            targetTurnInput,
-            turnAcceleration * Time.fixedDeltaTime
-        );
+        float moveRate = Mathf.Abs(targetMoveInput) < 0.01f ? deceleration : acceleration;
+        currentMoveInput = Mathf.MoveTowards(currentMoveInput, targetMoveInput, moveRate * Time.fixedDeltaTime);
+        currentTurnInput = Mathf.MoveTowards(currentTurnInput, targetTurnInput, turnAcceleration * Time.fixedDeltaTime);
     }
 
-    private void MoveTank()
+    private void MoveAndRotate()
     {
-        float turn =
-            currentTurnInput *
-            rotationSpeed *
-            Time.fixedDeltaTime;
+        float turnDeg = currentTurnInput * rotationSpeed * Time.fixedDeltaTime;
+        Quaternion nextRot = tankRigidbody.rotation * Quaternion.Euler(0f, turnDeg, 0f);
+        tankRigidbody.MoveRotation(nextRot);
 
-        Quaternion rotationDelta =
-            Quaternion.Euler(0f, turn, 0f);
+        float speed = currentMoveInput < 0f ? moveSpeed * reverseSpeedMultiplier : moveSpeed;
+        Vector3 moveDir = nextRot * Vector3.forward;
+        Vector3 deltaPos = moveDir * (currentMoveInput * speed * Time.fixedDeltaTime);
 
-        Quaternion nextRotation =
-            tankRigidbody.rotation * rotationDelta;
-
-        Vector3 moveDirection =
-            nextRotation * Vector3.forward;
-
-        float speed = currentMoveInput < 0f
-            ? moveSpeed * reverseSpeedMultiplier
-            : moveSpeed;
-
-        Vector3 nextPosition =
-            tankRigidbody.position +
-            moveDirection *
-            currentMoveInput *
-            speed *
-            Time.fixedDeltaTime;
-
-        tankRigidbody.MoveRotation(nextRotation);
-        tankRigidbody.MovePosition(nextPosition);
+        tankRigidbody.MovePosition(tankRigidbody.position + deltaPos);
     }
 
-    private void AimTurret()
+    private void UpdateTurretTargetYaw()
     {
-        if (turretPivot == null || Camera.main == null)
-            return;
-
-        Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
-        if (Physics.Raycast(ray, out RaycastHit hit, 200f, groundMask))
+        if (turretPivot == null)
         {
-            Vector3 direction = hit.point - turretPivot.position;
-            direction.y = 0f;
-            if (direction.sqrMagnitude < 0.01f)
+            if (!loggedMissingTurret)
+            {
+                loggedMissingTurret = true;
+                Debug.LogWarning("[TankController] TurretPivot не призначений в Inspector.", this);
+            }
+            return;
+        }
+
+        if (!turretInitialized)
+            SyncTurretYawFromTransform();
+
+        float keyboardInput = 0f;
+        if (Input.GetKey(KeyCode.X) || Input.GetKey(KeyCode.E)) keyboardInput += 1f;
+        if (Input.GetKey(KeyCode.Z) || Input.GetKey(KeyCode.Q)) keyboardInput -= 1f;
+
+        manualYawOffset = Mathf.Repeat(
+            manualYawOffset + keyboardInput * turretKeyboardRotationSpeed * Time.deltaTime,
+            360f
+        );
+
+        if (followCameraYaw && cameraFollow != null)
+        {
+            if (cameraFollow.IsFreeLooking)
                 return;
 
-            Quaternion targetRotation = Quaternion.LookRotation(direction);
-            turretPivot.rotation = Quaternion.Slerp(
-                turretPivot.rotation,
-                targetRotation,
-                turretRotationSpeed * Time.deltaTime
-            );
+            float cameraWorldYaw = cameraFollow.transform.eulerAngles.y;
+            Transform parent = turretPivot.parent != null ? turretPivot.parent : transform;
+            Quaternion localTargetRot =
+                Quaternion.Inverse(parent.rotation) * Quaternion.Euler(0f, cameraWorldYaw, 0f);
+
+            targetTurretYaw = Mathf.Repeat(localTargetRot.eulerAngles.y + manualYawOffset, 360f);
+            return;
         }
+
+        float mouseYaw = 0f;
+        if (rotateTurretWithMouse)
+        {
+            float sign = invertTurretMouse ? -1f : 1f;
+
+            if (Cursor.lockState == CursorLockMode.Locked)
+            {
+                mouseYaw = Input.GetAxisRaw("Mouse X") * turretMouseSensitivity * sign;
+            }
+            else
+            {
+                Vector3 mousePos = Input.mousePosition;
+                float deltaX = mousePos.x - previousMousePosition.x;
+                previousMousePosition = mousePos;
+                mouseYaw = deltaX * turretMouseSensitivity * 0.1f * sign;
+            }
+        }
+
+        targetTurretYaw = Mathf.Repeat(targetTurretYaw + mouseYaw + manualYawOffset, 360f);
+        manualYawOffset = 0f;
+    }
+
+    private void ApplyTurretRotation()
+    {
+        if (turretPivot == null || !turretInitialized)
+            return;
+
+        float currentYaw = turretPivot.localEulerAngles.y;
+        float nextYaw = Mathf.MoveTowardsAngle(
+            currentYaw,
+            targetTurretYaw,
+            turretMaxTurnSpeed * Time.deltaTime
+        );
+
+        Vector3 euler = turretPivot.localEulerAngles;
+        turretPivot.localRotation = Quaternion.Euler(euler.x, nextYaw, euler.z);
     }
 }
