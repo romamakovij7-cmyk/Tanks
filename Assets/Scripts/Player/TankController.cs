@@ -10,6 +10,7 @@ public class TankController : MonoBehaviour
 
     [Header("Movement")]
     [SerializeField] private float moveSpeed = 6f;
+    [SerializeField] private float reverseSpeedMultiplier = 0.6f;
     [SerializeField] private float rotationSpeed = 100f;
 
     [Header("Acceleration")]
@@ -28,6 +29,7 @@ public class TankController : MonoBehaviour
     private float targetTurnInput;
     private float currentMoveInput;
     private float currentTurnInput;
+    private bool wasMoving;
 
     public Transform TurretPivot => turretPivot;
     public Transform FirePoint => firePoint;
@@ -42,6 +44,13 @@ public class TankController : MonoBehaviour
     {
         targetMoveInput = Input.GetAxisRaw("Vertical");
         targetTurnInput = Input.GetAxisRaw("Horizontal");
+
+        bool isMoving = Mathf.Abs(targetMoveInput) > 0.01f;
+        if (isMoving && !wasMoving)
+            Debug.Log("[TankController] Tank started moving.");
+        else if (!isMoving && wasMoving)
+            Debug.Log("[TankController] Tank stopped moving.");
+        wasMoving = isMoving;
 
         AimTurret();
     }
@@ -86,11 +95,15 @@ public class TankController : MonoBehaviour
         Vector3 moveDirection =
             nextRotation * Vector3.forward;
 
+        float speed = currentMoveInput < 0f
+            ? moveSpeed * reverseSpeedMultiplier
+            : moveSpeed;
+
         Vector3 nextPosition =
             tankRigidbody.position +
             moveDirection *
             currentMoveInput *
-            moveSpeed *
+            speed *
             Time.fixedDeltaTime;
 
         tankRigidbody.MoveRotation(nextRotation);
